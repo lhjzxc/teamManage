@@ -1,0 +1,18 @@
+export type Role = 'admin' | 'member' | 'viewer';
+export type Status = 'todo' | 'progress' | 'blocked' | 'review' | 'resolved' | 'done' | 'cancelled';
+export type Identity = {userId:string;email:string;name:string};
+export type Member = {id:string;name:string;email:string;role:Role;discipline:string;color:string;isDemo?:boolean};
+export type Project = {id:string;name:string;description:string;color:string;ownerId:string;dueDate:string;isDemo?:boolean};
+export type Comment = {id:string;author:string;text:string;at:string};
+export type WorkItem = {id:string;code:string;kind:'requirement'|'task'|'bug';title:string;description:string;projectId:string;assigneeId:string;discipline:string;status:Status;priority:'urgent'|'high'|'normal'|'low';dueDate:string;requirementId:string;acceptance:string;blockedReason:string;url:string;comments:Comment[];createdAt:string;completedAt?:string;archived?:boolean;isDemo?:boolean};
+export type Doc = {id:string;title:string;category:string;content:string;projectId:string;author:string;updatedAt:string;version:number;history:{content:string;at:string;author:string;version:number}[];isDemo?:boolean};
+export type TestCase = {id:string;title:string;projectId:string;requirementId:string;assigneeId:string;steps:string;expected:string;result:'pending'|'pass'|'fail'|'blocked';isDemo?:boolean};
+export type Release = {id:string;name:string;projectId:string;date:string;description:string;itemIds:string[];testIds:string[];status:'planning'|'published';publishedAt?:string;isDemo?:boolean};
+export type Activity = {id:string;actor:string;text:string;at:string;targetId?:string;isDemo?:boolean};
+export type Attachment = {id:string;name:string;size:number;targetId:string;uploadedAt:string;author:string};
+export type Workspace = {ownerId:string;name:string;demo:boolean;projects:Project[];items:WorkItem[];members:Member[];docs:Doc[];tests:TestCase[];releases:Release[];activities:Activity[];attachments:Attachment[]};
+export type Action = {type:string;item?:WorkItem;project?:Project;doc?:Doc;test?:TestCase;release?:Release;member?:Member;id?:string;text?:string;base?:Record<string,unknown>};
+export const STATUS: Record<Status,string> = {todo:'待处理',progress:'进行中',blocked:'受阻',review:'待验收',resolved:'待复测',done:'已完成',cancelled:'已取消'};
+export const PRIORITY = {urgent:'紧急',high:'高',normal:'普通',low:'低'};
+export const DISCIPLINES = ['产品','UI 设计','前端','后端','测试','联调','其他'];
+export const uid = () => crypto.randomUUID();

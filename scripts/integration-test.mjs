@@ -1,0 +1,24 @@
+import assert from 'node:assert/strict';
+const origin=process.env.TEST_ORIGIN??'http://127.0.0.1:5173';
+if(!['127.0.0.1','localhost'].includes(new URL(origin).hostname))throw new Error('Integration checks are restricted to a local development server.');
+const checks=[];
+let response=await fetch(`${origin}/api/workspace`);assert.equal(response.status,401);checks.push('anonymous API rejected');
+response=await fetch(`${origin}/signin-with-chatgpt?return_to=/`,{redirect:'manual'});
+const cookies=response.headers.getSetCookie().map(v=>v.split(';')[0]).join('; ');assert.ok(cookies,'local development sign-in must issue a cookie');
+const headers={Cookie:cookies,'Content-Type':'application/json',Origin:origin};
+const get=async()=>{const r=await fetch(`${origin}/api/workspace`,{headers});assert.equal(r.status,200,await r.clone().text());return r.json();};
+let data=await get();assert.ok(data.state.projects.length);checks.push('authenticated shared workspace loaded');
+const oldRevision=data.revision;
+const post=async(action,revision=data.revision)=>{const r=await fetch(`${origin}/api/workspace`,{method:'POST',headers,body:JSON.stringify({action,revision})});return {status:r.status,body:await r.json()};};
+let result=await post({type:'item.save',item:{...data.state.items[0],id:'',title:'[QA] 持久化与状态检查',kind:'task',status:'progress',assigneeId:data.me.id,requirementId:'',isDemo:false}});assert.equal(result.status,200,JSON.stringify(result.body));data=result.body;
+const created=data.state.items.find(i=>i.title==='[QA] 持久化与状态检查');assert.ok(created);checks.push('new work item persisted');
+result=await post({type:'workspace.name',text:'should-not-save'},oldRevision);assert.equal(result.status,409);checks.push('stale revision rejected');
+result=await post({type:'item.save',item:{...created,title:' '}});assert.equal(result.status,400);checks.push('empty title rejected');
+result=await post({type:'item.save',item:{...created,status:'done'}});assert.equal(result.status,200);data=result.body;assert.ok(data.state.items.find(i=>i.id===created.id).completedAt);checks.push('completion updates timestamp');
+result=await post({type:'comment.add',id:created.id,text:'测试交接说明，验证服务端身份。'});assert.equal(result.status,200);data=result.body;assert.equal(data.state.items.find(i=>i.id===created.id).comments.at(-1).author,data.me.name);checks.push('comment attributed to authenticated member');
+result=await post({type:'doc.save',doc:{id:'',title:'[QA] 文档保存检查',category:'团队指南',content:'# 测试文档\n\n持久化内容。',projectId:''}});assert.equal(result.status,200);data=result.body;const doc=data.state.docs.find(d=>d.title==='[QA] 文档保存检查');assert.ok(doc);checks.push('document persisted');
+result=await post({type:'doc.save',doc:{...doc,content:'# 更新后的测试文档'}});assert.equal(result.status,200);data=result.body;assert.equal(data.state.docs.find(d=>d.id===doc.id).history.length,1);checks.push('document version history retained');
+const form=new FormData();form.set('targetId',created.id);form.set('file',new File(['hello workbench'],'qa-verification.txt',{type:'text/plain'}));response=await fetch(`${origin}/api/files`,{method:'POST',headers:{Cookie:cookies,Origin:origin},body:form});assert.equal(response.status,200,await response.clone().text());data=await response.json();const file=data.state.attachments.find(f=>f.targetId===created.id);assert.ok(file);response=await fetch(`${origin}/api/files/${file.id}`,{headers:{Cookie:cookies}});assert.equal(response.status,200);assert.equal(await response.text(),'hello workbench');checks.push('attachment upload and authorized download');
+const fresh=await get();assert.equal(fresh.revision,data.revision);assert.ok(fresh.state.docs.find(d=>d.id===doc.id));checks.push('reload preserves shared data');
+// Remove only temporary QA records; never delete user or production content.
+console.log(JSON.stringify({passed:checks.length,checks,qaItemId:created.id,qaDocId:doc.id},null,2));

@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+const origin=process.env.TEST_ORIGIN??'http://127.0.0.1:5173';
+if(!['127.0.0.1','localhost'].includes(new URL(origin).hostname))throw new Error('Auth smoke checks only support local development servers.');
+const checks=[];
+let response=await fetch(`${origin}/`,{redirect:'manual'});
+assert.ok([302,303,307,308].includes(response.status));assert.equal(new URL(response.headers.get('location'),origin).pathname,'/login');checks.push('anonymous home opens login page');
+response=await fetch(`${origin}/login`,{redirect:'manual'});assert.equal(response.status,200);let page=await response.text();assert.ok(page.includes('使用 ChatGPT 登录'));assert.ok(page.includes('/signin-with-chatgpt?return_to=%2F'));checks.push('login landing stays public and requires an explicit click');
+response=await fetch(`${origin}/signin-with-chatgpt?return_to=/`,{redirect:'manual'});const cookies=response.headers.getSetCookie().map(value=>value.split(';')[0]).join('; ');assert.ok(cookies);checks.push('local mocked sign-in issues a session');
+response=await fetch(`${origin}/login`,{redirect:'manual',headers:{Cookie:cookies}});assert.equal(response.status,200);page=await response.text();assert.ok(page.includes('进入工作台'));checks.push('signed-in landing does not auto-redirect');
+response=await fetch(`${origin}/`,{headers:{Cookie:cookies}});assert.equal(response.status,200);page=await response.text();assert.ok(page.includes('账号菜单'));assert.ok(page.includes('/signout-with-chatgpt?return_to=%2Flogin%3Flogged_out%3D1'));checks.push('workspace exposes a visible account control and safe logout return');
+response=await fetch(`${origin}/signout-with-chatgpt?return_to=${encodeURIComponent('/login?logged_out=1')}`,{redirect:'manual',headers:{Cookie:cookies}});assert.ok([302,303,307,308].includes(response.status));const destination=new URL(response.headers.get('location'),origin);assert.equal(destination.pathname,'/login');checks.push('local sign-out returns to login landing');
+response=await fetch(destination,{redirect:'manual'});assert.equal(response.status,200);page=await response.text();assert.ok(page.includes('已退出本站'));assert.equal(response.headers.has('location'),false);checks.push('signed-out page remains logged out without a redirect loop');
+response=await fetch(`${origin}/api/workspace`,{redirect:'manual'});assert.equal(response.status,401);checks.push('anonymous workspace API remains protected');
+response=await fetch(`${origin}/login?return_to=${encodeURIComponent('//evil.test')}`,{redirect:'manual'});page=await response.text();assert.ok(page.includes('/signin-with-chatgpt?return_to=%2F'));assert.equal(page.includes('href="//evil.test"'),false);checks.push('external login return rejected');
+console.log(JSON.stringify({passed:checks.length,checks},null,2));
