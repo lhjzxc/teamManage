@@ -4,8 +4,35 @@ import {chatGPTSignInPath,chatGPTSignOutPath,loginPagePath,safeRelativeReturnPat
 import {buildSaveAction,hasUnsavedChanges,planEditorSave} from '../lib/editing.ts';
 import {readApiResponse,ApiResponseError} from '../lib/client-response.ts';
 import {createSeed} from '../lib/seed.ts';
-import {compatibleWorkView,boardStatuses,trackedRequirements} from '../lib/workflow-views.ts';
+import {compatibleWorkView,boardStatuses,trackedRequirements,sortWorkItems} from '../lib/workflow-views.ts';
 import {createEditorDraft,readEditorDraft} from '../lib/editor-draft.ts';
+
+test('按截止日期从早到晚排序，未设置日期的工作项始终排在最后',()=>{
+  const item=createSeed({userId:'owner',email:'owner@example.test',name:'管理员'}).items[0];
+  const items=[
+    {...item,id:'undated-first',dueDate:''},
+    {...item,id:'later',dueDate:'2027-01-18'},
+    {...item,id:'earliest',dueDate:'2027-01-02'},
+    {...item,id:'latest-valid-date',dueDate:'9999-12-31'},
+    {...item,id:'undated-last',dueDate:''},
+  ];
+  assert.deepEqual(sortWorkItems(items,'dueDate').map(i=>i.id),['earliest','later','latest-valid-date','undated-first','undated-last']);
+});
+
+test('默认排序保留输入顺序，日期排序不会改写共享工作项数组',()=>{
+  const item=createSeed({userId:'owner',email:'owner@example.test',name:'管理员'}).items[0];
+  const items=Object.freeze([{...item,id:'later',dueDate:'2027-02-01'},{...item,id:'sooner',dueDate:'2027-01-01'}]);
+  assert.deepEqual(sortWorkItems(items,'default').map(i=>i.id),['later','sooner']);
+  assert.deepEqual(sortWorkItems(items,'dueDate').map(i=>i.id),['sooner','later']);
+  assert.deepEqual(items.map(i=>i.id),['later','sooner']);
+});
+
+test('相同截止日期保持原有顺序，空列表仍可排序',()=>{
+  const item=createSeed({userId:'owner',email:'owner@example.test',name:'管理员'}).items[0];
+  const items=[{...item,id:'first',dueDate:'2027-01-01'},{...item,id:'second',dueDate:'2027-01-01'}];
+  assert.deepEqual(sortWorkItems(items,'dueDate').map(i=>i.id),['first','second']);
+  assert.deepEqual(sortWorkItems([],'dueDate'),[]);
+});
 
 test('退出返回公开登录页，不返回受保护首页；登录只在明确点击时开始',()=>{
   const url=new URL(chatGPTSignOutPath(),'https://app.test');
